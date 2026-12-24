@@ -1,127 +1,60 @@
 var Genre = require('../models/genre');
 var Book = require('../models/book');
-var async = require('async');
-const { body,validationResult } = require("express-validator");
+const createError = require('http-errors');
+const { body, validationResult } = require('express-validator');
 
-
-exports.all_genres = function(req, res) {
-    Genre.find()
-    .sort([['name','ascending']])
-    .exec(function (err,results) {
-        if (err) { return next(err); }
-        res.render("all_genres", {title: "All Genres", all_genres :results});
-    });
+exports.all_genres = async function(req, res) {
+    const genres = await Genre.find().sort([['name', 'ascending']]);
+    res.render('all_genres', { title: 'All Genres', all_genres: genres });
 };
 
-exports.genre_detail = function(req, res, next) {
+exports.genre_detail = async function(req, res) {
+    const [genre, genre_books] = await Promise.all([
+        Genre.findById(req.params.id),
+        Book.find({ genre: req.params.id }),
+    ]);
+    if (!genre) throw createError(404, 'Genre Not Found.');
+    res.render('genre_detail', { title: 'Genre Details', data: { genre, genre_books } });
+};
 
-    async.parallel(
-        {
-        genre: function(callback) {
-            Genre.findById(req.params.id)
-            .exec(callback);
-        },
-        genre_books: function(callback) {
-            Book.find({'genre': req.params.id})
-            .exec(callback);
-        },
+exports.genre_create_get = function(req, res) {
+    res.render('genre_form', { title: 'Create Genre' });
+};
 
-    }, function(err, results) {
-        if (err) { return next(err); }
+exports.genre_create_post = [
+    body('name', 'Genre Name Required').trim().isLength({ min: 1 }).escape(),
 
-        if (results.genre == null){
-            var err = new Error("Genre Not Found.")
-            err.status = 404;
-            return next(err);
+    async (req, res) => {
+        const errors = validationResult(req);
+        const genre = new Genre({ name: req.body.name });
+        if (!errors.isEmpty()) {
+            return res.render('genre_form', { title: 'Create Genre', genre, errors: errors.array() });
         }
-        res.render('genre_detail', { title: 'Genre Details', data: results });
-    });
-};
 
-exports.genre_create_get = function(req, res, next) {
-  res.render('genre_form', { title: 'Create Genre' });
-};
-
-exports.genre_create_post =  [
-
-  body('name', 'Genre Name Required').trim().isLength({ min: 1 }).escape(),
-
-  (req, res, next) => {
-
-    const errors = validationResult(req);
-
-    var genre = new Genre(
-      { name: req.body.name }
-    );
-
-    if (!errors.isEmpty()) {
-      res.render('genre_form', { title: 'Create Genre', genre: genre, errors: errors.array()});
-      return;
+        const existingGenre = await Genre.findOne({ name: req.body.name });
+        if (existingGenre) return res.redirect(existingGenre.url);
+        await genre.save();
+        res.redirect(genre.url);
     }
-    else {
-
-      Genre.findOne({ 'name': req.body.name })
-        .exec( function(err, results) {
-           if (err) { return next(err); }
-
-           if (results) {
-             res.redirect(results.url);
-           }
-           else {
-
-             genre.save(function (err) {
-               if (err) { return next(err); }
-               res.redirect(genre.url);
-             });
-           }
-         });
-    }
-  }
 ];
 
+async function genreForDelete(id) {
+    const [genre, genre_books] = await Promise.all([
+        Genre.findById(id),
+        Book.find({ genre: id }),
+    ]);
+    return { title: 'Delete Genre', genre, genre_books };
+}
 
-exports.genre_delete_get = function(req, res) {
-
-    async.parallel({
-        genre: function(callback) {
-            Genre.findById(req.params.id).exec(callback)
-        },
-        genre_books: function(callback) {
-          Book.find({ 'genre': req.params.id }).exec(callback)
-        },
-    }, function(err, results) {
-        if (err) { return next(err); }
-        if (results.genre==null) { 
-            res.redirect('/catalog/genres');
-        }
-
-        res.render('genre_delete', { title: 'Delete Genre', genre: results.genre, genre_books: results.genre_books } );
-    });
-
+exports.genre_delete_get = async function(req, res) {
+    const data = await genreForDelete(req.params.id);
+    if (!data.genre) return res.redirect('/catalog/genres');
+    res.render('genre_delete', data);
 };
 
-exports.genre_delete_post = function(req, res) {
-
-    async.parallel({
-        genre: function(callback) {
-          Genre.findById(req.body.genreid).exec(callback)
-        },
-        genre_books: function(callback) {
-          Book.find({ 'genre': req.body.genreid }).exec(callback)
-        },
-    }, function(err, results) {
-        if (err) { return next(err); }
-
-        if (results.genre_books.length > 0) {
-            res.render('genre_delete', { title: 'Delete Genre', genre: results.genre, genre_books: results.genre_books } );
-            return;
-        }
-        else {
-            Genre.findByIdAndRemove(req.body.genreid, function deleteGenre(err) {
-                if (err) { return next(err); }
-                res.redirect('/catalog/genres')
-            })
-        }
-    });
-
+exports.genre_delete_post = async function(req, res) {
+    const data = await genreForDelete(req.body.genreid);
+    if (data.genre_books.length > 0) return res.render('genre_delete', data);
+    await Genre.findByIdAndDelete(req.body.genreid);
+    res.redirect('/catalog/genres');
 };
