@@ -12,10 +12,10 @@ A library catalog web app built with Express, Mongoose, and Pug. It manages book
 
 ## Tech stack
 
-- Node.js (`engines.node` is 14.17.0) and Express 4
+- Node.js 22 or 24 and Express 4
 - MongoDB with Mongoose
 - Pug templates with Bootstrap 4.5.2
-- `helmet`, `compression`, `morgan`, `async`
+- `helmet`, `compression`, `morgan`
 - `nodemon` for development
 
 ## Run locally

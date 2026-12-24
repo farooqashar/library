@@ -13,7 +13,7 @@ block content
                 - authors.sort(function(a, b) {let first = a.family_name.toUpperCase(); let second = b.family_name.toUpperCase(); return (first < second) ? -1 : (first > second) ? 1 : 0;});
                 for author in authors
                     if book
-                        option(value=author._id, selected=(author._id.toString()==book.author._id || author._id.toString()==book.author) ? 'selected' : false) #{author.name}
+                        option(value=author._id, selected=book.author && author._id.equals(book.author._id)) #{author.name}
                     else
                         option(value=author._id) #{author.name}
         div.form-group
@@ -35,4 +35,3 @@ block content
             ul 
                 for error in errors 
                     li!= error.msg
-

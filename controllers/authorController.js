@@ -1,123 +1,64 @@
 var Author = require("../models/author");
 var Book = require("../models/book");
-var async = require("async");
-const { body,validationResult } = require('express-validator');
+const createError = require('http-errors');
+const { body, validationResult } = require('express-validator');
 
-exports.all_authors = function(req,res) {
-    Author.find()
-    .sort([['family_name','ascending']])
-    .exec(function (err,results) {
-        if (err) { return next(err); }
-        res.render("all_authors", {title: "All Authors", all_authors:results});
-    });
+exports.all_authors = async function(req, res) {
+    const authors = await Author.find().sort([['family_name', 'ascending']]);
+    res.render('all_authors', { title: 'All Authors', all_authors: authors });
 };
 
-exports.author_detail = function(req,res, next) {
-
-    async.parallel(
-        {
-        author: function(callback) {
-            Author.findById(req.params.id)
-            .exec(callback);
-        },
-        author_books: function(callback) {
-            Book.find({'author': req.params.id}, 'title summary')
-            .exec(callback);
-        },
-
-    }, function(err, results) {
-        if (err) { return next(err); }
-
-        if (results.author == null){
-            var err = new Error("Author Not Found.")
-            err.status = 404;
-            return next(err);
-        }
-        res.render('author_detail', { title: 'Author Details', data: results });
-    });
-
+exports.author_detail = async function(req, res) {
+    const [author, author_books] = await Promise.all([
+        Author.findById(req.params.id),
+        Book.find({ author: req.params.id }, 'title summary'),
+    ]);
+    if (!author) throw createError(404, 'Author Not Found.');
+    res.render('author_detail', { title: 'Author Details', data: { author, author_books } });
 };
 
-exports.author_create_get = function(req, res, next) {
-    res.render('author_form', { title: 'Create Author'});
+exports.author_create_get = function(req, res) {
+    res.render('author_form', { title: 'Create Author' });
 };
 
 exports.author_create_post = [
-
     body('first_name').trim().isLength({ min: 1 }).escape().withMessage('First Name Must Be Specified.')
         .isAlphanumeric().withMessage('First Name Has Non-alphanumeric Characters.'),
     body('family_name').trim().isLength({ min: 1 }).escape().withMessage('Family Name Must Be Specified.')
         .isAlphanumeric().withMessage('Family Name Has Non-alphanumeric Characters.'),
-    body('date_of_birth', 'Invalid Date of Birth').optional({ checkFalsy: true }).isISO8601().toDate(),
-    body('date_of_death', 'Invalid Date of Death').optional({ checkFalsy: true }).isISO8601().toDate(),
+    body('date_of_birth', 'Invalid Date of Birth').optional({ values: 'falsy' }).isISO8601().toDate(),
+    body('date_of_death', 'Invalid Date of Death').optional({ values: 'falsy' }).isISO8601().toDate(),
 
-    (req, res, next) => {
-
+    async (req, res) => {
         const errors = validationResult(req);
-
         if (!errors.isEmpty()) {
-            res.render('author_form', { title: 'Create Author', author: req.body, errors: errors.array() });
-            return;
+            return res.render('author_form', { title: 'Create Author', author: req.body, errors: errors.array() });
         }
-        else {
 
-            var author = new Author(
-                {
-                    first_name: req.body.first_name,
-                    family_name: req.body.family_name,
-                    date_of_birth: req.body.date_of_birth,
-                    date_of_death: req.body.date_of_death
-                });
-            author.save(function (err) {
-                if (err) { return next(err); }
-                res.redirect(author.url);
-            });
-        }
+        const { first_name, family_name, date_of_birth, date_of_death } = req.body;
+        const author = new Author({ first_name, family_name, date_of_birth, date_of_death });
+        await author.save();
+        res.redirect(author.url);
     }
 ];
 
-exports.author_delete_post = function(req, res, next) {
+async function authorForDelete(id) {
+    const [author, author_books] = await Promise.all([
+        Author.findById(id),
+        Book.find({ author: id }),
+    ]);
+    return { title: 'Delete Author', author, author_books };
+}
 
-    async.parallel({
-        author: function(callback) {
-          Author.findById(req.body.authorid).exec(callback)
-        },
-        authors_books: function(callback) {
-          Book.find({ 'author': req.body.authorid }).exec(callback)
-        },
-    }, function(err, results) {
-        if (err) { return next(err); }
-
-        if (results.authors_books.length > 0) {
-            res.render('author_delete', { title: 'Delete Author', author: results.author, author_books: results.authors_books } );
-            return;
-        }
-        else {
-            Author.findByIdAndRemove(req.body.authorid, function deleteAuthor(err) {
-                if (err) { return next(err); }
-                res.redirect('/catalog/authors')
-            })
-        }
-    });
+exports.author_delete_post = async function(req, res) {
+    const data = await authorForDelete(req.body.authorid);
+    if (data.author_books.length > 0) return res.render('author_delete', data);
+    await Author.findByIdAndDelete(req.body.authorid);
+    res.redirect('/catalog/authors');
 };
 
-exports.author_delete_get = function(req, res, next) {
-
-    async.parallel({
-        author: function(callback) {
-            Author.findById(req.params.id).exec(callback)
-        },
-        authors_books: function(callback) {
-          Book.find({ 'author': req.params.id }).exec(callback)
-        },
-    }, function(err, results) {
-        if (err) { return next(err); }
-        if (results.author==null) { 
-            res.redirect('/catalog/authors');
-        }
-
-        res.render('author_delete', { title: 'Delete Author', author: results.author, author_books: results.authors_books } );
-    });
+exports.author_delete_get = async function(req, res) {
+    const data = await authorForDelete(req.params.id);
+    if (!data.author) return res.redirect('/catalog/authors');
+    res.render('author_delete', data);
 };
-
-
